@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12100e">
+<title>香港金曲 MP3 · Drive 同步播放器</title>
+<style>
+  :root{
+    --bg:#12100e; --card:#221d18; --line:#332b24;
+    --text:#f4ede4; --muted:#a4978a; --gold:#e6b466; --gold2:#f0c987;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans HK","Microsoft JhengHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{padding-bottom:140px}
+  header{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#12100e 72%,rgba(18,16,14,.88));
+    backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:19px;letter-spacing:.5px}
+  h1 span{color:var(--gold)}
+  .meta{color:var(--muted);font-size:12.5px;margin-top:4px}
+  .tools{display:flex;gap:8px;margin-top:10px}
+  input[type=search]{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:9px 12px;font-size:14px;outline:none}
+  input[type=search]:focus{border-color:var(--gold)}
+  button{font-family:inherit;cursor:pointer}
+  .icon-btn{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;
+    padding:8px 12px;font-size:13px}
+  .icon-btn:active{transform:scale(.97)}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{white-space:nowrap;background:transparent;border:1px solid var(--line);color:var(--muted);
+    border-radius:999px;padding:6px 12px;font-size:12.5px}
+  .chip[data-on="1"]{background:var(--gold);border-color:var(--gold);color:#241a0c;font-weight:600}
+  main{padding:8px 12px 20px}
+  .row{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:11px 12px;margin-bottom:9px}
+  .row[data-cur="1"]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+  .play{flex:0 0 42px;height:42px;border-radius:50%;border:none;background:linear-gradient(145deg,var(--gold),#c79345);
+    color:#1d1509;font-size:16px;display:grid;place-items:center}
+  .info{min-width:0;flex:1}
+  .t{font-size:14.5px;line-height:1.35;margin:0 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .sub{color:var(--muted);font-size:12px;display:flex;gap:8px;flex-wrap:wrap}
+  .dl{flex:0 0 auto;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:9px;
+    padding:9px 10px;font-size:12px}
+  .dl:active{color:var(--gold);border-color:var(--gold)}
+  .empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
+  footer{position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(27,23,19,.96);
+    backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+  .np{display:flex;gap:10px;align-items:center}
+  .np .txt{min-width:0;flex:1}
+  .np .t{font-size:13.5px;-webkit-line-clamp:1;margin:0}
+  .np .s{color:var(--muted);font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .seek{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:var(--muted)}
+  input[type=range]{flex:1;accent-color:var(--gold);height:18px}
+  .ctrls{display:flex;align-items:center;gap:12px;margin-top:6px}
+  .ctrls button{background:transparent;border:none;color:var(--text);font-size:17px;padding:4px 6px}
+  .big{width:42px;height:42px;border-radius:50%;background:linear-gradient(145deg,var(--gold2),#c79345)!important;
+    color:#1d1509!important;font-size:18px!important;display:grid;place-items:center}
+  .save-btn{margin-left:auto;background:var(--card)!important;border:1px solid var(--line)!important;color:var(--text)!important;
+    border-radius:10px!important;padding:9px 12px!important;font-size:12.5px!important}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:158px;background:#2b241d;border:1px solid var(--line);
+    color:var(--text);font-size:13px;padding:10px 16px;border-radius:999px;opacity:0;pointer-events:none;
+    transition:opacity .25s;max-width:88vw;text-align:center;z-index:40}
+  .toast.on{opacity:1}
+  details{margin:14px 12px 0;color:var(--muted);font-size:12.5px;line-height:1.7}
+  summary{cursor:pointer;color:var(--gold)}
+  code{background:#2a231c;padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>香港金曲 <span>MP3</span> 播放器</h1>
+  <div class="meta" id="meta">載入中…</div>
+  <div class="tools">
+    <input type="search" id="q" placeholder="搜尋歌名或歌手…" autocomplete="off">
+    <button class="icon-btn" id="refresh" title="重新讀取 Drive 清單">↻</button>
+  </div>
+  <div class="chips" id="chips"></div>
+</header>
+
+<main id="list"></main>
+
+<details>
+  <summary>點樣同步 Google Drive 資料夾？／點解播放要登入？</summary>
+  <p>本頁的曲目清單來自同一個資料夾的 <code>tracks.json</code>，而 MP3 本身放在 Google Drive 資料夾 <code>00004 MP3 Syn (no sync)/HongKongMusicHits</code>。
+  每次加新歌：① 用 <code>yt2mp3.py</code> 轉 MP3 → ② 放進該 Drive 資料夾 → ③ 執行 <code>build_manifest.py</code> 重新生成 <code>tracks.json</code> → ④ 推上新版。按右上角 ↻ 會重新讀取最新清單。</p>
+  <p><b>Drive 夾維持私人</b>，所以本頁只負責顯示清單。要聽歌，先登入同一個 Google 戶口：按 <b>↗</b> 用 Google Drive 開啟播放；按 <b>⬇</b> 用 Drive 直連下載（電腦存「下載」，iPhone 存「檔案」App，Android 存「Download」）。直接按 ▶ 串流播放失敗屬預期——私人檔案唔可以在第三方網頁串流。</p>
+</details>
+
+<footer>
+  <div class="np">
+    <div class="txt">
+      <p class="t" id="npTitle">未選擇歌曲</p>
+      <div class="s" id="npSub">按歌名開始播放</div>
+    </div>
+  </div>
+  <div class="seek">
+    <span id="cur">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+    <span id="dur">0:00</span>
+  </div>
+  <div class="ctrls">
+    <button id="prev" title="上一首">⏮</button>
+    <button class="big" id="play" title="播放/暫停">▶</button>
+    <button id="next" title="下一首">⏭</button>
+    <button id="speed" title="播放速度">1×</button>
+    <button class="save-btn" id="saveCur">⬇ 存到本機</button>
+  </div>
+</footer>
+
+<audio id="au" preload="none" crossorigin="anonymous"></audio>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const au = $('#au');
+const state = { all: [], view: [], cur: -1, artist: '', q: '', manifest: null, speed: 1 };
+
+const fmtT = s => {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}`
+           : `${m}:${String(ss).padStart(2,'0')}`;
+};
+const fmtSize = b => (b >= 1073741824 ? (b/1073741824).toFixed(2)+' GB' : (b/1048576).toFixed(1)+' MB');
+
+let toastTimer;
+function toast(msg, ms = 2200){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+async function loadManifest(bust){
+  try {
+    const r = await fetch('tracks.json' + (bust ? '?t=' + Date.now() : ''), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    state.manifest = data;
+    state.all = data.tracks || [];
+    renderChips(); render();
+    const hrs = ((data.totalDuration || 0) / 3600).toFixed(1);
+    $('#meta').textContent = `${state.all.length} 首 · 共 ${hrs} 小時 · 清單更新於 ${(data.generatedAt || '').replace('T',' ').slice(0,16)}`;
+  } catch (e) {
+    $('#meta').textContent = '清單載入失敗';
+    $('#list').innerHTML = `<div class="empty">讀不到 <code>tracks.json</code>（${e.message}）。<br>
+      請用 http 網址開啟本頁（例如 GitHub Pages），或先執行 <code>build_manifest.py</code> 生成清單。</div>`;
+  }
+}
+
+function renderChips(){
+  const counts = {};
+  state.all.forEach(t => { const a = t.artist || '未分類'; counts[a] = (counts[a] || 0) + 1; });
+  const items = [['', `全部 ${state.all.length}`]]
+    .concat(Object.entries(counts).sort((a,b) => b[1]-a[1]).map(([a,n]) => [a, `${a} ${n}`]));
+  $('#chips').innerHTML = items.map(([v,label]) =>
+    `<button class="chip" data-v="${v.replace(/"/g,'&quot;')}" data-on="${state.artist === v ? 1 : 0}">${label}</button>`
+  ).join('');
+  $('#chips').querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    state.artist = b.dataset.v; renderChips(); render();
+  });
+}
+
+function render(){
+  const q = state.q.trim().toLowerCase();
+  state.view = state.all.filter(t => {
+    if (state.artist && (t.artist || '未分類') !== state.artist) return false;
+    if (!q) return true;
+    return (t.title + ' ' + (t.artist||'')).toLowerCase().includes(q);
+  });
+  if (!state.view.length){
+    $('#list').innerHTML = `<div class="empty">沒有符合的曲目</div>`; return;
+  }
+  $('#list').innerHTML = state.view.map((t, i) => `
+    <div class="row" data-i="${i}" data-cur="${state.all.indexOf(t) === state.cur ? 1 : 0}">
+      <button class="play" data-act="play" data-i="${i}">${state.all.indexOf(t) === state.cur && !au.paused ? '❚❚' : '▶'}</button>
+      <div class="info" data-act="play" data-i="${i}">
+        <p class="t">${esc(t.title)}</p>
+        <div class="sub"><span>${esc(t.artist || '未分類')}</span><span>${fmtT(t.duration)}</span><span>${fmtSize(t.size)}</span></div>
+      </div>
+      <button class="dl" data-act="view" data-i="${i}" title="在 Google Drive 開啟">↗</button>
+      <button class="dl" data-act="save" data-i="${i}" title="存到本機">⬇</button>
+    </div>`).join('');
+  $('#list').querySelectorAll('[data-act]').forEach(el => {
+    el.onclick = ev => {
+      ev.stopPropagation();
+      const t = state.view[+el.dataset.i];
+      if (el.dataset.act === 'play') playTrack(state.all.indexOf(t));
+      else if (el.dataset.act === 'view') openInDrive(t);
+      else saveTrack(t);
+    };
+  });
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function openInDrive(t){
+  if (!t.driveId){ toast('這首未有 Drive 連結'); return; }
+  window.open(`https://drive.google.com/file/d/${t.driveId}/view`, '_blank');
+}
+
+function playTrack(idx){
+  if (idx < 0 || idx >= state.all.length) return;
+  const t = state.all[idx];
+  if (state.cur !== idx){
+    state.cur = idx;
+    au.src = t.url;
+    au.play().catch(err => {
+      toast('播放失敗：Drive 檔未公開，需先登入 Google；可先按 ↗ 在 Drive 開啟', 4500);
+    });
+    const saved = +(localStorage.getItem('pj0004.pos.' + t.id) || 0);
+    if (saved > 5) au.addEventListener('loadedmetadata', () => { au.currentTime = saved; }, { once: true });
+    $('#npTitle').textContent = t.title;
+    $('#npSub').textContent = `${t.artist || '未分類'} · ${fmtT(t.duration)} · ${fmtSize(t.size)}`;
+    saveLast();
+  } else {
+    au.paused ? au.play() : au.pause();
+  }
+  render();
+}
+
+function toggle(){ state.cur < 0 ? playTrack(0) : playTrack(state.cur); }
+function step(d){
+  if (!state.all.length) return;
+  const n = state.cur < 0 ? 0 : (state.cur + d + state.all.length) % state.all.length;
+  playTrack(n);
+}
+
+async function saveTrack(t){
+  if (!t || !t.url){ toast('這首未有 Drive 連結'); return; }
+  const name = t.fileName.replace(/\s*\[[^\]]*\]\s*\..*$/, '') + '.mp3';
+  toast('開始下載：' + name.slice(0, 28) + '…', 3000);
+  try {
+    const r = await fetch(t.url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    toast('已存到本機：' + name.slice(0, 30));
+  } catch (e) {
+    // 跨域取不到 blob（多數是 Drive 未公開或 CORS）→ 用 Drive 直連下載
+    window.open(t.url, '_blank');
+    toast('改用 Drive 直接下載：已登入 Google 就會存到本機', 4000);
+  }
+}
+
+function saveLast(){
+  const t = state.all[state.cur];
+  if (t) localStorage.setItem('pj0004.last', t.id);
+}
+
+au.onplay = () => { $('#play').textContent = '❚❚'; render(); };
+au.onpause = () => { $('#play').textContent = '▶'; render(); };
+au.onended = () => step(1);
+au.ontimeupdate = () => {
+  const t = state.all[state.cur];
+  if (!t) return;
+  $('#cur').textContent = fmtT(au.currentTime);
+  $('#dur').textContent = fmtT(au.duration || t.duration);
+  if (au.duration) $('#seek').value = Math.round(au.currentTime / au.duration * 1000);
+  if (au.currentTime % 6 < 1) localStorage.setItem('pj0004.pos.' + t.id, String(Math.floor(au.currentTime)));
+};
+au.onerror = () => {
+  if (state.cur >= 0) toast('音檔載入失敗：請確認 Drive 資料夾已設為「任何人可檢視」', 5000);
+};
+
+$('#seek').oninput = e => {
+  if (au.duration) au.currentTime = e.target.value / 1000 * au.duration;
+};
+$('#play').onclick = toggle;
+$('#prev').onclick = () => step(-1);
+$('#next').onclick = () => step(1);
+$('#q').oninput = e => { state.q = e.target.value; render(); };
+$('#refresh').onclick = () => { loadManifest(true); toast('重新讀取 Drive 清單…'); };
+$('#saveCur').onclick = () => saveTrack(state.all[state.cur]);
+$('#speed').onclick = () => {
+  const steps = [1, 1.25, 1.5, 1.75, 2, 0.75];
+  state.speed = steps[(steps.indexOf(state.speed) + 1) % steps.length];
+  au.playbackRate = state.speed;
+  $('#speed').textContent = state.speed + '×';
+  toast('播放速度 ' + state.speed + '×');
+};
+
+loadManifest(false).then(() => {
+  const last = localStorage.getItem('pj0004.last');
+  if (last){
+    const i = state.all.findIndex(t => t.id === last);
+    if (i >= 0){
+      state.cur = i;
+      const t = state.all[i];
+      au.src = t.url;
+      $('#npTitle').textContent = t.title;
+      $('#npSub').textContent = `${t.artist || '未分類'} · ${fmtT(t.duration)} · ${fmtSize(t.size)}`;
+      render();
+    }
+  }
+});
+</script>
+</body>
+</html>
