@@ -100,7 +100,7 @@
   <summary>點樣同步 Google Drive 資料夾？／點解播放要登入？</summary>
   <p>本頁的曲目清單來自同一個資料夾的 <code>tracks.json</code>，而 MP3 本身放在 Google Drive 資料夾 <code>00004 MP3 Syn (no sync)/HongKongMusicHits</code>。
   每次加新歌：① 用 <code>yt2mp3.py</code> 轉 MP3 → ② 放進該 Drive 資料夾 → ③ 執行 <code>build_manifest.py</code> 重新生成 <code>tracks.json</code> → ④ 推上新版。按右上角 ↻ 會重新讀取最新清單。</p>
-  <p>按 <b>⬇ 存到本機</b> 會先彈出<b>下載進度</b>（百分比、已下載／總大小、速度，可中途取消）。如果 Drive 唔准網頁直連（多數係未登入或被擋），會自動改用 Drive 直接下載，進度同速度就睇瀏覽器／「檔案」App 嘅下載清單。</p>
+  <p>按 <b>⬇ 存到本機</b> 會先彈出<b>下載進度</b>（百分比、已下載／總大小、速度，可中途取消）。如果 Drive 唔准網頁直連（多數係未登入或被擋），進度面板會變出 <b>用 Drive 下載</b> 按鈕，按一下就用瀏覽器直接下載，進度同速度睇瀏覽器／「檔案」App 嘅下載清單。</p>
   <p><b>Drive 夾維持私人</b>，所以本頁只負責顯示清單。要聽歌，先登入同一個 Google 戶口：按 <b>↗</b> 用 Google Drive 開啟播放；按 <b>⬇</b> 用 Drive 直連下載（電腦存「下載」，iPhone 存「檔案」App，Android 存「Download」）。直接按 ▶ 串流播放失敗屬預期——私人檔案唔可以在第三方網頁串流。</p>
 </details>
 
@@ -136,6 +136,7 @@
     <span id="progBytes">0.0 / 0.0 MB</span>
     <span id="progSpeed"></span>
     <button class="cancel" id="progCancel">取消</button>
+    <button class="cancel" id="progManual" style="display:none;color:var(--gold);border-color:var(--gold)">用 Drive 下載</button>
   </div>
 </div>
 
@@ -253,6 +254,7 @@ function step(d){
 }
 
 let dlJob = null;
+let lastFailUrl = '';
 const fmtMB = b => (b / 1048576).toFixed(1) + ' MB';
 
 function progStart(title){
@@ -261,6 +263,8 @@ function progStart(title){
   $('#progPct').textContent = '0%';
   $('#progBytes').textContent = '0.0 / 0.0 MB';
   $('#progSpeed').textContent = '';
+  $('#progCancel').style.display = '';
+  $('#progManual').style.display = 'none';
   $('#prog').classList.add('on');
 }
 function progEnd(){ $('#prog').classList.remove('on'); }
@@ -311,14 +315,26 @@ async function saveTrack(t){
   } catch (e) {
     const aborted = e && e.name === 'AbortError';
     dlJob = null;
-    progEnd();
-    if (aborted){ toast('已取消下載'); return; }
-    // 跨域或被擋（未登入／Drive 唔准直連）→ 改用 Drive 直連，進度睇瀏覽器下載清單
-    window.open(t.url, '_blank');
-    toast('改用 Drive 直連下載：進度同速度睇瀏覽器／「檔案」App 下載清單', 4800);
+    if (aborted){ progEnd(); toast('已取消下載'); return; }
+    // 跨域或被擋（未登入／Drive 唔准直連）：保留面板，改由用家親手按「用 Drive 下載」
+    lastFailUrl = t.url;
+    $('#progTitle').textContent = '⚠ 未能直連下載：' + name;
+    $('#progBar').style.width = '0%';
+    $('#progPct').textContent = '—';
+    $('#progBytes').textContent = '要先登入 Google · 按右邊按鈕';
+    $('#progSpeed').textContent = '';
+    $('#progCancel').style.display = 'none';
+    $('#progManual').style.display = '';
+    toast('Drive 唔准網頁直連，請按「用 Drive 下載」', 4500);
   }
 }
 $('#progCancel').onclick = () => { if (dlJob) dlJob.abort(); };
+$('#progManual').onclick = () => {
+  if (!lastFailUrl) return;
+  window.open(lastFailUrl, '_blank');
+  progEnd();
+  toast('已交給瀏覽器下載，進度睇下載清單', 4000);
+};
 
 function saveLast(){
   const t = state.all[state.cur];

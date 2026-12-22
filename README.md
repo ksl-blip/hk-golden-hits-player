@@ -11,7 +11,7 @@ YouTube 頻道 `@HongKongMusicHits` 的金曲 → MP3 → Google Drive → 本�
 | --- | --- |
 | ▶ | 直接串流（Drive 私人，未登入會失敗，屬預期） |
 | ↗ | 用 Google Drive 開啟／播放（需登入同一個 Google 戶口） |
-| ⬇ 存到本機 | 由 Drive 直連下載存到手機／電腦（iPhone 落「檔案」App，Android 落「下載」） |
+| ⬇ 存到本機 | 由 Drive 直連下載到手機／電腦（有 **下載進度**：%、已下載／總大小、速度，可取消；Drive 唔准直連時面板會出「用 Drive 下載」按鈕，進度睇瀏覽器下載清單） |
 | ↻ | 重新讀取最新 `tracks.json` |
 
 另有歌手 chips、搜尋、上一首／下一首、播放速度 0.75×–2×、記住播放位置。
