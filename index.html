@@ -42,6 +42,7 @@
   .info{min-width:0;flex:1}
   .t{font-size:14.5px;line-height:1.35;margin:0 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .sub{color:var(--muted);font-size:12px;display:flex;gap:8px;flex-wrap:wrap}
+  .ok{color:var(--gold);font-weight:600}
   .dl{flex:0 0 auto;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:9px;
     padding:9px 10px;font-size:12px}
   .dl:active{color:var(--gold);border-color:var(--gold)}
@@ -60,6 +61,7 @@
     color:#1d1509!important;font-size:18px!important;display:grid;place-items:center}
   .save-btn{margin-left:auto;background:var(--card)!important;border:1px solid var(--line)!important;color:var(--text)!important;
     border-radius:10px!important;padding:9px 12px!important;font-size:12.5px!important}
+  body.drag{outline:2px dashed var(--gold);outline-offset:-8px}
   .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:158px;background:#2b241d;border:1px solid var(--line);
     color:var(--text);font-size:13px;padding:10px 16px;border-radius:999px;opacity:0;pointer-events:none;
     transition:opacity .25s;max-width:88vw;text-align:center;z-index:40}
@@ -89,6 +91,7 @@
   <div class="meta" id="meta">載入中…</div>
   <div class="tools">
     <input type="search" id="q" placeholder="搜尋歌名或歌手…" autocomplete="off">
+    <button class="icon-btn" id="pick" title="加入已下載的本機 MP3">📁 本機</button>
     <button class="icon-btn" id="refresh" title="重新讀取 Drive 清單">↻</button>
   </div>
   <div class="chips" id="chips"></div>
@@ -101,7 +104,8 @@
   <p>本頁的曲目清單來自同一個資料夾的 <code>tracks.json</code>，而 MP3 本身放在 Google Drive 資料夾 <code>00004 MP3 Syn (no sync)/HongKongMusicHits</code>。
   每次加新歌：① 用 <code>yt2mp3.py</code> 轉 MP3 → ② 放進該 Drive 資料夾 → ③ 執行 <code>build_manifest.py</code> 重新生成 <code>tracks.json</code> → ④ 推上新版。按右上角 ↻ 會重新讀取最新清單。</p>
   <p>按 <b>⬇ 存到本機</b> 會先彈出<b>下載進度</b>（百分比、已下載／總大小、速度，可中途取消）。如果 Drive 唔准網頁直連（多數係未登入或被擋），進度面板會變出 <b>用 Drive 下載</b> 按鈕，按一下就用瀏覽器直接下載，進度同速度睇瀏覽器／「檔案」App 嘅下載清單。</p>
-  <p><b>Drive 夾維持私人</b>，所以本頁只負責顯示清單。要聽歌，先登入同一個 Google 戶口：按 <b>↗</b> 用 Google Drive 開啟播放；按 <b>⬇</b> 用 Drive 直連下載（電腦存「下載」，iPhone 存「檔案」App，Android 存「Download」）。直接按 ▶ 串流播放失敗屬預期——私人檔案唔可以在第三方網頁串流。</p>
+  <p><b>下載過就可以在網頁內播放（一次設定、以後自動）</b>：按 <b>⬇ 存到本機</b> 下載成功時，音檔會自動存進瀏覽器快取（IndexedDB），該曲即刻可 ▶ 播放，下次開頁亦記得（會顯示 <b>● 本機</b>）。若已用其他方式下載了 MP3，按右上 <b>📁 本機</b> 揀嗰個檔案（可多選；電腦亦可直接把 MP3 拖入頁面），頁面會自動核對<b>檔名、大小、時長</b>，吻合才收進快取並可播放。歌名要同清單一致（即 ⬇ 下載時的原檔名）。</p>
+  <p><b>Drive 夾維持私人</b>，所以未經下載的歌不能直接串流。要聽新歌：按 <b>↗</b> 用 Google Drive 開啟，或按 <b>⬇</b> 下載（電腦存「下載」，iPhone 存「檔案」App，Android 存「Download」），再按 📁 加入本機。</p>
 </details>
 
 <footer>
@@ -126,6 +130,7 @@
 </footer>
 
 <audio id="au" preload="none" crossorigin="anonymous"></audio>
+<input type="file" id="file" accept="audio/*,.mp3,.m4a,.aac" multiple hidden>
 <div class="toast" id="toast"></div>
 
 <div class="prog" id="prog">
@@ -153,10 +158,134 @@ const fmtT = s => {
 };
 const fmtSize = b => (b >= 1073741824 ? (b/1073741824).toFixed(2)+' GB' : (b/1048576).toFixed(1)+' MB');
 
+/* ---------- 本機音檔快取（IndexedDB）----------
+   目的：私人 Drive 不給網頁直連串流，所以「下載過」的歌要能在頁面內播放。
+   做法：下載成功自動存入瀏覽器；亦可用 📁 手動加入已下載的 MP3。 */
+const DB_NAME = 'pj0004-audio', STORE = 'audio';
+let dbP = null;
+function idb(){
+  if (!dbP) dbP = new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE, { keyPath: 'id' }); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+async function idbPut(rec){
+  const d = await idb();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(rec);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+async function idbGet(id){
+  const d = await idb();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(STORE, 'readonly');
+    const q = tx.objectStore(STORE).get(id);
+    q.onsuccess = () => res(q.result || null);
+    q.onerror = () => rej(q.error);
+  });
+}
+async function idbKeys(){
+  const d = await idb();
+  return new Promise(res => {
+    const tx = d.transaction(STORE, 'readonly');
+    const q = tx.objectStore(STORE).getAllKeys();
+    q.onsuccess = () => res(q.result || []);
+    q.onerror = () => res([]);
+  });
+}
+const localIds = new Set();     // 哪些曲目已存在本機快取
+const blobUrls = new Map();     // id -> objectURL（播放用）
+async function refreshLocal(){
+  try {
+    (await idbKeys()).forEach(k => localIds.add(k));
+  } catch (e) {}
+  render(); setMeta();
+}
+async function loadLocal(t){
+  if (blobUrls.has(t.id)) return blobUrls.get(t.id);
+  try {
+    const rec = await idbGet(t.id);
+    if (!rec || !rec.blob) { localIds.delete(t.id); return ''; }
+    const u = URL.createObjectURL(rec.blob);
+    blobUrls.set(t.id, u); localIds.add(t.id);
+    return u;
+  } catch (e) { return ''; }
+}
+function matchTrack(nm){
+  const low = nm.toLowerCase().trim();
+  return state.all.find(t => {
+    const title = t.title.toLowerCase();
+    const fn = (t.fileName || '').replace(/\.mp3$/i, '').toLowerCase();
+    return title === low || fn === low || fn.indexOf(low) === 0 || title.indexOf(low) === 0 || low.indexOf(title) === 0;
+  });
+}
+function probeDuration(file){
+  return new Promise(res => {
+    const u = URL.createObjectURL(file);
+    const a = new Audio();
+    let done = false;
+    const fin = v => { if (done) return; done = true; URL.revokeObjectURL(u); res(v); };
+    a.onloadedmetadata = () => fin(isFinite(a.duration) ? a.duration : 0);
+    a.onerror = () => fin(0);
+    setTimeout(() => fin(0), 8000);
+    a.preload = 'metadata';
+    a.src = u;
+  });
+}
+
+/* 逐個檔案驗證：檔名對得上曲目 → 大小／時長同清單核對 → 才算「已確認在手機」 */
+async function addLocalFiles(files){
+  let added = 0, unknown = 0;
+  const warns = [];
+  for (const f of files){
+    const nm = f.name.replace(/\.(mp3|m4a|aac|wav|ogg)$/i, '');
+    const t = matchTrack(nm) || matchTrack(f.name.replace(/\.(mp3|m4a|aac|wav|ogg)$/i, ''));
+    if (!t) { unknown++; continue; }
+    const sizeOk = !t.size || Math.abs(f.size - t.size) <= Math.max(200000, t.size * 0.02);
+    if (!sizeOk){
+      warns.push(`${f.name.slice(0, 16)}… 大小不符（${fmtSize(f.size)}／應為 ${fmtSize(t.size)}），似未下載完`);
+      continue;
+    }
+    const dur = await probeDuration(f);
+    if (t.duration && dur && Math.abs(dur - t.duration) > 120){
+      warns.push(`${f.name.slice(0, 16)}… 時長不符（${fmtT(dur)}／應為 ${fmtT(t.duration)}）`);
+      continue;
+    }
+    try {
+      await idbPut({ id: t.id, name: f.name, size: f.size, type: f.type || 'audio/mpeg', blob: f, savedAt: Date.now() });
+      const old = blobUrls.get(t.id); if (old) URL.revokeObjectURL(old);
+      blobUrls.set(t.id, URL.createObjectURL(f));
+      localIds.add(t.id); added++;
+    } catch (e) { warns.push(f.name.slice(0, 16) + '… 存入失敗（空間不足？）'); }
+  }
+  render(); setMeta();
+  if (added && warns.length){
+    toast(`✓ 已確認在本機 ${added} 首（大小／時長吻合）；⚠ ${warns[0]}`, 7000);
+  } else if (added){
+    toast(`✓ 已確認在本機：${added} 首（檔名、大小、時長全部吻合）`, 4000);
+  } else if (warns.length){
+    toast('⚠ ' + warns[0] + (warns.length > 1 ? `（另有 ${warns.length - 1} 個問題檔）` : ''), 7000);
+  } else {
+    toast('檔名對不上任何曲目，請用 ⬇ 下載時嘅原檔名', 4500);
+  }
+}
+
 let toastTimer;
 function toast(msg, ms = 2200){
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+function setMeta(){
+  const d = state.manifest || {};
+  const hrs = ((d.totalDuration || 0) / 3600).toFixed(1);
+  $('#meta').textContent = `${state.all.length} 首 · 共 ${hrs} 小時 · 清單更新於 ${(d.generatedAt || '').replace('T',' ').slice(0,16)}${localIds.size ? ` · 本機 ${localIds.size} 首` : ''}`;
 }
 
 async function loadManifest(bust){
@@ -167,8 +296,7 @@ async function loadManifest(bust){
     state.manifest = data;
     state.all = data.tracks || [];
     renderChips(); render();
-    const hrs = ((data.totalDuration || 0) / 3600).toFixed(1);
-    $('#meta').textContent = `${state.all.length} 首 · 共 ${hrs} 小時 · 清單更新於 ${(data.generatedAt || '').replace('T',' ').slice(0,16)}`;
+    setMeta();
   } catch (e) {
     $('#meta').textContent = '清單載入失敗';
     $('#list').innerHTML = `<div class="empty">讀不到 <code>tracks.json</code>（${e.message}）。<br>
@@ -204,7 +332,7 @@ function render(){
       <button class="play" data-act="play" data-i="${i}">${state.all.indexOf(t) === state.cur && !au.paused ? '❚❚' : '▶'}</button>
       <div class="info" data-act="play" data-i="${i}">
         <p class="t">${esc(t.title)}</p>
-        <div class="sub"><span>${esc(t.artist || '未分類')}</span><span>${fmtT(t.duration)}</span><span>${fmtSize(t.size)}</span></div>
+        <div class="sub"><span>${esc(t.artist || '未分類')}</span><span>${fmtT(t.duration)}</span><span>${fmtSize(t.size)}</span>${localIds.has(t.id) ? '<span class="ok">● 本機</span>' : ''}</div>
       </div>
       <button class="dl" data-act="view" data-i="${i}" title="在 Google Drive 開啟">↗</button>
       <button class="dl" data-act="save" data-i="${i}" title="存到本機">⬇</button>
@@ -226,19 +354,27 @@ function openInDrive(t){
   window.open(`https://drive.google.com/file/d/${t.driveId}/view`, '_blank');
 }
 
-function playTrack(idx){
+async function playTrack(idx){
   if (idx < 0 || idx >= state.all.length) return;
   const t = state.all[idx];
   if (state.cur !== idx){
     state.cur = idx;
-    au.src = t.url;
-    au.play().catch(err => {
-      toast('播放失敗：Drive 檔未公開，需先登入 Google；可先按 ↗ 在 Drive 開啟', 4500);
-    });
+    const ready = blobUrls.get(t.id);
+    if (ready){
+      au.src = ready;
+      au.play().catch(() => toast('播放失敗，請再按一次 ▶', 2500));
+    } else if (localIds.has(t.id)){
+      const u = await loadLocal(t);
+      if (u && state.cur === idx){ au.src = u; }
+      au.play().catch(() => toast('本機檔已載入，請再按一次 ▶', 2500));
+    } else {
+      au.src = t.url;
+      au.play().catch(() => toast('此曲未存本機：先按 ⬇ 下載，再按 📁 揀該 MP3 就可在頁面播放', 5000));
+    }
     const saved = +(localStorage.getItem('pj0004.pos.' + t.id) || 0);
     if (saved > 5) au.addEventListener('loadedmetadata', () => { au.currentTime = saved; }, { once: true });
     $('#npTitle').textContent = t.title;
-    $('#npSub').textContent = `${t.artist || '未分類'} · ${fmtT(t.duration)} · ${fmtSize(t.size)}`;
+    $('#npSub').textContent = `${t.artist || '未分類'} · ${fmtT(t.duration)} · ${fmtSize(t.size)}${localIds.has(t.id) ? ' · 本機' : ''}`;
     saveLast();
   } else {
     au.paused ? au.play() : au.pause();
@@ -306,12 +442,20 @@ async function saveTrack(t){
     a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    try {
+      await idbPut({ id: t.id, name, size: got || len, type: 'audio/mpeg', blob, savedAt: Date.now() });
+      const u0 = blobUrls.get(t.id); if (u0) URL.revokeObjectURL(u0);
+      blobUrls.set(t.id, URL.createObjectURL(blob));
+      localIds.add(t.id);
+      render(); setMeta();
+    } catch (e) {}
     $('#progBar').style.width = '100%';
     $('#progPct').textContent = '100%';
     $('#progBytes').textContent = fmtMB(got) + ' / ' + fmtMB(got || len);
     dlJob = null;
     setTimeout(progEnd, 900);
-    toast('已存到本機：' + name.slice(0, 30));
+    const sizeOk2 = !t.size || Math.abs(got - t.size) <= Math.max(200000, t.size * 0.02);
+    toast((sizeOk2 ? '✓ 已下載並存本機（' + fmtMB(got) + ' 核對吻合）：' : '⚠ 已下載但大小有出入（' + fmtMB(got) + '／應為 ' + fmtMB(t.size) + '）：') + name.slice(0, 26), sizeOk2 ? 3000 : 6000);
   } catch (e) {
     const aborted = e && e.name === 'AbortError';
     dlJob = null;
@@ -353,7 +497,10 @@ au.ontimeupdate = () => {
   if (au.currentTime % 6 < 1) localStorage.setItem('pj0004.pos.' + t.id, String(Math.floor(au.currentTime)));
 };
 au.onerror = () => {
-  if (state.cur >= 0) toast('音檔載入失敗：請確認 Drive 資料夾已設為「任何人可檢視」', 5000);
+  const t = state.all[state.cur];
+  if (au.src && au.src.startsWith('blob:')) { toast('本機音檔讀取失敗，試下再按 ▶', 3500); return; }
+  if (t && localIds.has(t.id)) { loadLocal(t).then(u => { if (u){ au.src = u; au.play().catch(()=>{}); } }); return; }
+  if (state.cur >= 0) toast('此曲未存本機：先按 ⬇ 下載，再按 📁 揀該 MP3', 5000);
 };
 
 $('#seek').oninput = e => {
@@ -363,6 +510,25 @@ $('#play').onclick = toggle;
 $('#prev').onclick = () => step(-1);
 $('#next').onclick = () => step(1);
 $('#q').oninput = e => { state.q = e.target.value; render(); };
+$('#pick').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (files.length) await addLocalFiles(files);
+};
+// 電腦用：直接將 MP3 拖入頁面即可（等同按 📁 本機）
+function bindDrop(){
+  const stop = e => { e.preventDefault(); e.stopPropagation(); };
+  ['dragenter','dragover'].forEach(ev => document.addEventListener(ev, e => { stop(e); document.body.classList.add('drag'); }));
+  ['dragleave','drop'].forEach(ev => document.addEventListener(ev, e => { stop(e); if (ev === 'dragleave' && e.relatedTarget) return; document.body.classList.remove('drag'); }));
+  document.addEventListener('drop', async e => {
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter(f => /audio|mp3|m4a|aac|wav|ogg/i.test(f.type + f.name));
+    if (files.length) await addLocalFiles(files);
+    else toast('拖入的檔案不是音檔', 3000);
+  });
+}
+bindDrop();
+
 $('#refresh').onclick = () => { loadManifest(true); toast('重新讀取 Drive 清單…'); };
 $('#saveCur').onclick = () => saveTrack(state.all[state.cur]);
 $('#speed').onclick = () => {
@@ -373,16 +539,18 @@ $('#speed').onclick = () => {
   toast('播放速度 ' + state.speed + '×');
 };
 
-loadManifest(false).then(() => {
+loadManifest(false).then(async () => {
+  await refreshLocal();
   const last = localStorage.getItem('pj0004.last');
   if (last){
     const i = state.all.findIndex(t => t.id === last);
     if (i >= 0){
       state.cur = i;
       const t = state.all[i];
-      au.src = t.url;
+      const u = localIds.has(t.id) ? await loadLocal(t) : '';
+      au.src = u || t.url;
       $('#npTitle').textContent = t.title;
-      $('#npSub').textContent = `${t.artist || '未分類'} · ${fmtT(t.duration)} · ${fmtSize(t.size)}`;
+      $('#npSub').textContent = `${t.artist || '未分類'} · ${fmtT(t.duration)} · ${fmtSize(t.size)}${localIds.has(t.id) ? ' · 本機' : ''}`;
       render();
     }
   }
